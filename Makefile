@@ -49,6 +49,12 @@ LDFLAGS += -mmacosx-version-min=$(MACOS_MIN)
 MSC ?= $(if $(wildcard prebuilt/metal-shaderconverter/include),prebuilt/metal-shaderconverter,/usr/local)
 LDFLAGS += -L$(MSC)/lib -lmetalirconverter -Wl,-rpath,@executable_path/../Frameworks -Wl,-rpath,$(abspath $(MSC))/lib -lc++ -framework MetalFX
 APP_FLAGS += --lib $(MSC)/lib/libmetalirconverter.dylib
+# The DirectX Shader Compiler (github.com/microsoft/DirectXShaderCompiler; the Vulkan SDK installs it in /usr/local):
+# src/render/rn_dxil_fix.mm is compiled against its header and opens its library for the shaders that carry a wave
+# size the converter refuses. The installer brings its own copy (prebuilt/dxc), and the app carries the library in
+# Contents/Frameworks.
+DXC ?= $(if $(wildcard prebuilt/dxc/include),prebuilt/dxc,/usr/local)
+APP_FLAGS += --lib $(DXC)/lib/libdxcompiler.dylib
 APP_FLAGS += --min-macos $(MACOS_MIN)
 # No Vulkan: the framework's loader bridge (runtime/vulkan.c) is left out of the link, and src/render/rn_host.c
 # provides what the window code expects from it. (recomp.mk already listed vulkan.o as a prerequisite of boot, so it
@@ -66,10 +72,11 @@ RENDER_CFLAGS = $(CFLAGS) -O2 -Isrc/render -I$(MSC)/include -Wall -Wno-unused-fu
 $(BUILD)/render/%.m.o: src/render/%.m $(RENDER_HDR)
 	@mkdir -p $(dir $@)
 	$(CC) $(RENDER_CFLAGS) -fobjc-arc -c $< -o $@
-# (C++ for the DirectX Shader Compiler's interfaces; its library, if installed, is opened when a shader needs it)
+# (C++ for the DirectX Shader Compiler's interfaces; its library is opened when a shader needs it)
 $(BUILD)/render/%.mm.o: src/render/%.mm $(RENDER_HDR)
 	@mkdir -p $(dir $@)
-	$(CXX) -std=c++17 -O2 -arch arm64 -mmacosx-version-min=$(MACOS_MIN) -I$(MSC)/include -Wno-everything -c $< -o $@
+	@[ -f $(DXC)/include/dxc/dxcapi.h ] || { echo "error: the DirectX Shader Compiler's header was not found in $(DXC)/include/dxc (it comes with the Vulkan SDK, or set DXC=<its prefix>)" >&2; exit 1; }
+	$(CXX) -std=c++17 -O2 -arch arm64 -mmacosx-version-min=$(MACOS_MIN) -I$(DXC)/include -I$(MSC)/include -DRN_DXC_LIB='"$(abspath $(DXC))/lib/libdxcompiler.dylib"' -Wno-everything -c $< -o $@
 $(BUILD)/render/%.c.o: src/render/%.c $(RENDER_HDR)
 	@mkdir -p $(dir $@)
 	$(CC) $(RENDER_CFLAGS) -c $< -o $@

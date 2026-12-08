@@ -1,9 +1,12 @@
 // Some of the game's compute shaders carry [WaveSize(64)] (Apple GPUs have waves of 32, and Metal Shader Converter
 // refuses the shader), most of them without using any wave operation. For those the attribute is taken off: the DXIL
 // is disassembled, the entry point's WaveSize property (tag 11) removed, and the text assembled again, with the
-// DirectX Shader Compiler's library (/usr/local/lib/libdxcompiler.dylib, opened if it is there). A shader that does
-// use wave operations is left alone: with waves of 32 it would compute something else.
+// DirectX Shader Compiler's library: the app's own copy (Contents/Frameworks/libdxcompiler.dylib), else the one the
+// build was made with (the Makefile's DXC). A shader that does use wave operations is left alone: with waves of 32
+// it would compute something else.
 #include <dlfcn.h>
+#include <mach-o/dyld.h>
+#include <cstdio>
 #include <string>
 #include <regex>
 #include <cstdlib>
@@ -11,7 +14,17 @@
 #include "dxc/dxcapi.h"
 extern "C" void *rn_dxil_without_wave_size(const void *dxil, size_t size, size_t *out_size) {
     static DxcCreateInstanceProc create; static int tried;
-    if (!tried) { tried = 1; void *h = dlopen("/usr/local/lib/libdxcompiler.dylib", RTLD_NOW | RTLD_LOCAL); if (h) create = (DxcCreateInstanceProc)dlsym(h, "DxcCreateInstance"); }
+    if (!tried) {
+        tried = 1;
+        char own[4096], path[4200] = ""; uint32_t n = sizeof own; void *h = NULL;
+        if (!_NSGetExecutablePath(own, &n)) { char *e = strrchr(own, '/'); if (e) { *e = 0; snprintf(path, sizeof path, "%s/../Frameworks/libdxcompiler.dylib", own); h = dlopen(path, RTLD_NOW | RTLD_LOCAL); } }
+#ifdef RN_DXC_LIB
+        if (!h) { snprintf(path, sizeof path, "%s", RN_DXC_LIB); h = dlopen(path, RTLD_NOW | RTLD_LOCAL); }
+#endif
+        if (h) create = (DxcCreateInstanceProc)dlsym(h, "DxcCreateInstance");
+        if (create) fprintf(stderr, "[rn] DirectX Shader Compiler: %s\n", path);
+        else fprintf(stderr, "[rn] DirectX Shader Compiler: libdxcompiler.dylib NOT FOUND: shaders that carry a wave size other than 32 will not convert, and what they draw will be missing\n");
+    }
     if (!create) return NULL;
     IDxcLibrary *lib = NULL; IDxcCompiler *comp = NULL; IDxcAssembler *as = NULL;
     void *result = NULL;

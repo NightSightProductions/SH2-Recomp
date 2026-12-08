@@ -7,13 +7,15 @@
 #       source/                    this project's source, including the framework submodule - no game files
 #       source/prebuilt/metal-shaderconverter   Apple's Metal Shader Converter: the library and headers the build
 #                                  links, and the game converts its shaders with on the user's Mac
+#       source/prebuilt/dxc        the DirectX Shader Compiler (Microsoft, open source): its library and header, for
+#                                  the few shaders that have to be changed before they convert, with its licence
 #     License.txt                  (when the project has a LICENSE)
 #
 # The installer builds the game on the user's Mac from their own copy of SILENT HILL 2 (the Windows release from
 # Steam), by running scripts/build.sh.
 #
-# Requirements: Xcode Command Line Tools (swiftc, git) and Metal Shader Converter (installed in /usr/local, or
-# MSC=<its prefix>).
+# Requirements: Xcode Command Line Tools (swiftc, git), Metal Shader Converter (installed in /usr/local, or
+# MSC=<its prefix>) and the DirectX Shader Compiler (the Vulkan SDK installs it in /usr/local, or DXC=<its prefix>).
 # The installer's icon is docs/logo.png when the project has one, else the icon of a local build of the app
 # (build/*.app, taken from your copy of the game: it stays in the DMG, never in the repository).
 # Usage: setup/macos/build_installer.sh [output dir]
@@ -36,6 +38,9 @@ git -C "${ROOT}" rev-parse --is-inside-work-tree >/dev/null 2>&1 || die "run thi
 MSC="${MSC:-/usr/local}"
 [[ -f "${MSC}/lib/libmetalirconverter.dylib" && -f "${MSC}/include/metal_irconverter/metal_irconverter.h" ]] \
     || die "Metal Shader Converter was not found in ${MSC}: install it (developer.apple.com/metal/shader-converter) or set MSC=<its prefix>"
+DXC="${DXC:-/usr/local}"
+[[ -f "${DXC}/lib/libdxcompiler.dylib" && -f "${DXC}/include/dxc/dxcapi.h" ]] \
+    || die "the DirectX Shader Compiler was not found in ${DXC}: install the Vulkan SDK or set DXC=<its prefix>"
 # The version shown by the installer: VERSION=<x.y> for a release, else the newest tag (or the commit)
 VERSION="${VERSION:-$(git -C "${ROOT}" describe --tags --always 2>/dev/null || echo 1.0)}"
 VERSION="${VERSION#v}"
@@ -69,6 +74,16 @@ lipo "${MSC}/lib/libmetalirconverter.dylib" -thin arm64 -output "${PRE}/lib/libm
 codesign --force --sign - "${PRE}/lib/libmetalirconverter.dylib" 2>/dev/null || true
 cp -R "${MSC}/include/metal_irconverter" "${MSC}/include/metal_irconverter_runtime" "${PRE}/include/"
 printf 'libmetalirconverter.dylib and the headers in include/: Metal Shader Converter by Apple Inc.\nhttps://developer.apple.com/metal/shader-converter/\nIts licence files are in include/metal_irconverter and include/metal_irconverter_runtime.\n' > "${PRE}/THIRD_PARTY.txt"
+# The DirectX Shader Compiler (Microsoft; University of Illinois/NCSA licence): the same way, with its licence and
+# third-party notices next to it.
+PRE="${INSTALLER}/Contents/Resources/source/prebuilt/dxc"
+mkdir -p "${PRE}/lib" "${PRE}/include"
+lipo "${DXC}/lib/libdxcompiler.dylib" -thin arm64 -output "${PRE}/lib/libdxcompiler.dylib" 2>/dev/null \
+    || cp "${DXC}/lib/libdxcompiler.dylib" "${PRE}/lib/libdxcompiler.dylib"
+codesign --force --sign - "${PRE}/lib/libdxcompiler.dylib" 2>/dev/null || true
+cp -R "${DXC}/include/dxc" "${PRE}/include/"
+cp "${SETUP}/licenses/DirectXShaderCompiler/LICENSE.TXT" "${SETUP}/licenses/DirectXShaderCompiler/ThirdPartyNotices.txt" "${PRE}/"
+printf 'libdxcompiler.dylib and the headers in include/dxc: the DirectX Shader Compiler by Microsoft Corporation.\nhttps://github.com/microsoft/DirectXShaderCompiler\nIts licence is LICENSE.TXT, its third-party notices ThirdPartyNotices.txt, both in this folder.\n' > "${PRE}/THIRD_PARTY.txt"
 
 sed -e "s/@VERSION@/${VERSION}/g" -e "s/@MIN_MACOS@/${MIN_MACOS}/g" "${SETUP}/InstallerInfo.plist" > "${INSTALLER}/Contents/Info.plist"
 xcrun swiftc -O -swift-version 5 -target "arm64-apple-macos${MIN_MACOS}" "${SETUP}/Installer.swift" -o "${INSTALLER}/Contents/MacOS/installer"

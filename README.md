@@ -63,9 +63,10 @@ NightSightProductions' static recompiler, included as the `framework/` submodule
 
 ## Build Instructions
 
-Building needs Apple's Command Line Tools with the macOS 26 SDK, Python 3 and Apple's
+Building needs Apple's Command Line Tools with the macOS 26 SDK, Python 3, Apple's
 [Metal Shader Converter](https://developer.apple.com/metal/shader-converter/) (its installer puts it in
-`/usr/local`).
+`/usr/local`) and the DirectX Shader Compiler (`libdxcompiler.dylib` and `dxc/dxcapi.h`, which the
+[Vulkan SDK](https://vulkan.lunarg.com/sdk/home) installs in `/usr/local`). The installer brings both with it.
 
   1. Clone the repository with its submodule:
 
@@ -151,6 +152,8 @@ they are never committed.
 
 The app and the installer carry Apple's [Metal Shader Converter](https://developer.apple.com/metal/shader-converter/)
 library, under Apple's licence for it.
+They also carry Microsoft's [DirectX Shader Compiler](https://github.com/microsoft/DirectXShaderCompiler) library,
+under the University of Illinois/NCSA Open Source License (`setup/macos/licenses/DirectXShaderCompiler`).
 
 The SILENT HILL 2 logo and screenshots are shown only to identify the game; the logo is a trademark of its
 respective owners.
