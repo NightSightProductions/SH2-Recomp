@@ -1,0 +1,21 @@
+# Whitelist: ignore everything, then allow only this project's own code.
+# Never commit gen*/ (code generated from the game), orig.exe / orig_*.dll (links to your game files),
+# build output or game data. refs/ holds local clones of reference repositories (Unreal Engine's is private).
+/*
+!/.gitignore
+!/.gitmodules
+!/README.md
+!/LICENSE
+!/.github/
+!/Makefile
+!/framework
+!/src/
+!/scripts/
+!/docs/
+# working notes, kept locally
+/docs/STATUS.md
+/docs/RENDERER.md
+!/tools/
+!/setup/
+.DS_Store
+__pycache__/

@@ -1,0 +1,39 @@
+// Some of the game's compute shaders carry [WaveSize(64)] (Apple GPUs have waves of 32, and Metal Shader Converter
+// refuses the shader), most of them without using any wave operation. For those the attribute is taken off: the DXIL
+// is disassembled, the entry point's WaveSize property (tag 11) removed, and the text assembled again, with the
+// DirectX Shader Compiler's library (/usr/local/lib/libdxcompiler.dylib, opened if it is there). A shader that does
+// use wave operations is left alone: with waves of 32 it would compute something else.
+#include <dlfcn.h>
+#include <string>
+#include <regex>
+#include <cstdlib>
+#include <cstring>
+#include "dxc/dxcapi.h"
+extern "C" void *rn_dxil_without_wave_size(const void *dxil, size_t size, size_t *out_size) {
+    static DxcCreateInstanceProc create; static int tried;
+    if (!tried) { tried = 1; void *h = dlopen("/usr/local/lib/libdxcompiler.dylib", RTLD_NOW | RTLD_LOCAL); if (h) create = (DxcCreateInstanceProc)dlsym(h, "DxcCreateInstance"); }
+    if (!create) return NULL;
+    IDxcLibrary *lib = NULL; IDxcCompiler *comp = NULL; IDxcAssembler *as = NULL;
+    void *result = NULL;
+    if (create(CLSID_DxcLibrary, __uuidof(IDxcLibrary), (void **)&lib) < 0 || create(CLSID_DxcCompiler, __uuidof(IDxcCompiler), (void **)&comp) < 0
+        || create(CLSID_DxcAssembler, __uuidof(IDxcAssembler), (void **)&as) < 0) goto done;
+    {
+        IDxcBlobEncoding *in = NULL, *text = NULL, *ll = NULL; IDxcOperationResult *r = NULL; IDxcBlob *out = NULL;
+        if (lib->CreateBlobWithEncodingFromPinned(dxil, (UINT32)size, 0, &in) >= 0 && comp->Disassemble(in, &text) >= 0 && text) {
+            std::string s((const char *)text->GetBufferPointer(), text->GetBufferSize());
+            while (!s.empty() && s.back() == 0) s.pop_back();
+            if (s.find("dx.op.wave") == std::string::npos) {
+                std::string t = std::regex_replace(s, std::regex(", i32 11, ![0-9]+"), "", std::regex_constants::format_first_only);
+                HRESULT st = -1;
+                if (t != s && lib->CreateBlobWithEncodingOnHeapCopy(t.data(), (UINT32)t.size(), 65001, &ll) >= 0 && as->AssembleToContainer(ll, &r) >= 0 && r
+                    && r->GetStatus(&st) >= 0 && st >= 0 && r->GetResult(&out) >= 0 && out) {
+                    *out_size = out->GetBufferSize(); result = malloc(*out_size); memcpy(result, out->GetBufferPointer(), *out_size);
+                }
+            }
+        }
+        if (out) out->Release(); if (r) r->Release(); if (ll) ll->Release(); if (text) text->Release(); if (in) in->Release();
+    }
+done:
+    if (as) as->Release(); if (comp) comp->Release(); if (lib) lib->Release();
+    return result;
+}
